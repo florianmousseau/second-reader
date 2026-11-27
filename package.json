@@ -1,0 +1,44 @@
+{
+	"name": "second-reader",
+	"version": "0.1.0",
+	"description": "A second model reads your agent's work before it ships: pull request, page, message, whole repository. The first model decides.",
+	"type": "module",
+	"license": "MIT",
+	"author": "Florian Mousseau",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/florianmousseau/second-reader.git"
+	},
+	"engines": {
+		"node": ">=20.12"
+	},
+	"bin": {
+		"second-reader": "src/cli.js"
+	},
+	"exports": {
+		".": "./src/index.js",
+		"./locales/en": "./src/locales/en.js",
+		"./locales/fr": "./src/locales/fr.js"
+	},
+	"files": [
+		"src",
+		"LICENSE",
+		"README.md"
+	],
+	"scripts": {
+		"test": "node --test",
+		"bundle": "node scripts/bundle.js"
+	},
+	"keywords": [
+		"code-review",
+		"ai-agents",
+		"llm",
+		"second-opinion",
+		"codex",
+		"claude-code",
+		"redaction"
+	],
+	"devDependencies": {
+		"esbuild": "^0.24.2"
+	}
+}
