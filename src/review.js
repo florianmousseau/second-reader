@@ -12,7 +12,7 @@ import { isPrivateFile, filterDiff, pathsOfBlock, copyForReview, repoAsText, sou
 import { refuseResolvedUrl } from './url.js';
 import { dayIn, callsOn, countCall, noteReview, fileStore } from './budget.js';
 import { parseObjections, changedLines, merge } from './objections.js';
-import { readPage, screenshot, MAX_TEXT } from './page.js';
+import { readPage, readBody, screenshot, MAX_TEXT, MAX_BODY } from './page.js';
 import { toMarkdown, tallyReports } from './report.js';
 import { codexReader } from './readers/codex.js';
 import { runSync } from './run.js';
@@ -52,7 +52,7 @@ export async function listen(prompt, readers) {
  * - `decider`: who answers each objection in the report.
  * - `store`: where the daily count lives (`fileStore`), `timeZone`: the day it counts in.
  * - `quotaCeiling`: percent of the reader's own quota at which no call is made.
- * - `secrets()`: known secret values, removed from everything sent.
+ * - `secrets()`: known secret values, removed from everything sent: a string or an array of strings, or a promise of one.
  * - `personal`: `[pattern, markName]` pairs of personal data to remove, added to the built-in ones.
  * - `extraPrivate`: path patterns never sent, added to the built-in ones.
  * - `extraMarks`: `[{ mark, group }]`, marks your own tooling puts at the head of an objection, counted apart by the tally.
@@ -81,6 +81,7 @@ export function createSecondReader(options = {}) {
 		maxDiff: 80_000,
 		maxText: MAX_TEXT,
 		maxProbe: 40_000,
+		maxBody: MAX_BODY,
 		auditTimeoutMs: 20 * 60_000,
 		screenshot: false,
 		chrome: undefined,
@@ -94,15 +95,30 @@ export function createSecondReader(options = {}) {
 	const m = { ...locale.message, ...c.messages, usage: { ...locale.message.usage, ...c.messages.usage } };
 	const today = () => dayIn(c.timeZone);
 	const clean = (text, secrets, file) => redact(text ?? '', { secrets, marks: locale.marks, personal: c.personal, context: file ? contextOf(file) : 'auto' });
-	/** Cut a text that is already redacted, and say so: a secret is never cut in two before it is looked for. */
-	const cutTo = (text, max, what) => (text.length > max ? { text: text.slice(0, max), told: `\n${locale.cut(what, max, text.length)}`, note: locale.cutNote(what, max, text.length) } : { text, told: '', note: null });
+	/**
+	 * Cut a text that is already redacted, and say so: a secret is never cut in two before it is looked for.
+	 * `cap.max` is set when the body was cut before redaction, at `maxBody`.
+	 */
+	const cutTo = (text, max, what, cap = {}) => {
+		const said = [];
+		if (cap.max) said.push([locale.capped(what, cap.max), locale.cappedNote(what, cap.max)]);
+		if (text.length > max) said.push([locale.cut(what, max, text.length), locale.cutNote(what, max, text.length)]);
+		return { text: text.slice(0, max), told: said.map(([told]) => `\n${told}`).join(''), notes: said.map(([, note]) => note) };
+	};
 	const guard = (refusal) => {
 		if (refusal) throw new Stop(EXIT.guard, m.guard(locale.refusal(refusal)));
 	};
 	/** A URL is checked on its text, then on what its name resolves to. */
 	const guardUrl = async (url) => guard(await refuseResolvedUrl(url ?? '', c.lookup ? { lookup: c.lookup } : {}));
-	const readPublicPage = (url) => readPage(url, { fetcher: c.fetcher, check: guardUrl });
-	const knownSecrets = () => [c.secrets()].flat().filter((v) => typeof v === 'string');
+	/** A body is cut at `maxBody` before it is redacted: a hostile diff or page must not keep the redactor busy for minutes. */
+	const capText = (text, cap) => (text.length > c.maxBody ? ((cap.max = c.maxBody), text.slice(0, c.maxBody)) : text);
+	const readPublicPage = (url, cap = {}) => readPage(url, { fetcher: c.fetcher, check: guardUrl, maxBody: c.maxBody, onCut: (max) => (cap.max = max) });
+	async function knownSecrets() {
+		const given = await c.secrets();
+		const list = typeof given === 'string' ? [given] : given;
+		if (!Array.isArray(list) || list.some((v) => typeof v !== 'string')) throw new Stop(EXIT.usage, m.badSecrets);
+		return list;
+	}
 
 	/** The reader's state, checked against its account when it exposes one. */
 	async function verifiedState() {
@@ -186,12 +202,13 @@ export function createSecondReader(options = {}) {
 		await guardUrl(url);
 		requireReader();
 		await requireBudget();
-		const { text, removed } = clean(await readPublicPage(url), knownSecrets());
-		const cut = cutTo(text, c.maxText, 'page text');
+		const cap = {};
+		const { text, removed } = clean(await readPublicPage(url, cap), await knownSecrets());
+		const cut = cutTo(text, c.maxText, locale.what.pageText, cap);
 		const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'second-reader-shot-'));
 		try {
 			const image = c.screenshot ? screenshot(url, path.join(folder, 'page.png'), c.chrome ? { chrome: c.chrome } : {}) : null;
-			return { subject: url, list: await countAndAsk(locale.page(url, cut.text) + cut.told, { image }), removed, notes: cut.note ? [cut.note] : [] };
+			return { subject: url, list: await countAndAsk(locale.page(url, cut.text) + cut.told, { image }), removed, notes: cut.notes };
 		} finally {
 			fs.rmSync(folder, { recursive: true, force: true });
 		}
@@ -204,21 +221,22 @@ export function createSecondReader(options = {}) {
 		requireReader();
 		await requireBudget();
 		const view = JSON.parse(gh(['pr', 'view', number, '--repo', name, '--json', 'title,body,url']));
-		const { diff, withheld } = filterDiff(gh(['pr', 'diff', number, '--repo', name]), c.extraPrivate);
-		const secrets = knownSecrets();
+		const cap = {};
+		const { diff, withheld } = filterDiff(capText(gh(['pr', 'diff', number, '--repo', name]), cap), c.extraPrivate);
+		const secrets = await knownSecrets();
 		const parts = [clean(view.title, secrets), clean(view.body, secrets), redactDiff(diff, { secrets, marks: locale.marks, personal: c.personal, pathOf: (block) => pathsOfBlock(block).at(-1) })];
 		const [title, body, cleanDiff] = parts.map((p) => p.text);
 		const removed = parts.reduce((n, p) => n + p.removed, 0);
-		const cut = cutTo(cleanDiff, c.maxDiff, 'diff');
+		const cut = cutTo(cleanDiff, c.maxDiff, locale.what.diff, cap);
 		const reading = await read(locale.pr({ title, body, url: view.url }, cut.text) + cut.told, changedLines(cut.text) > c.twoPassThreshold);
-		return { subject: view.url, ...reading, removed, withheld, notes: cut.note ? [cut.note] : [] };
+		return { subject: view.url, ...reading, removed, withheld, notes: cut.notes };
 	}
 
 	/** The outage drill: three ways to break a visitor's path that the health probe would leave green. */
 	async function outage(healthUrl, pageUrl, files = []) {
 		if (!healthUrl || !pageUrl) throw new Stop(EXIT.usage, m.usage.outage);
 		for (const url of [healthUrl, pageUrl]) await guardUrl(url);
-		const secrets = knownSecrets();
+		const secrets = await knownSecrets();
 		let removed = 0;
 		const redactFile = (text, file) => {
 			const done = clean(text, secrets, file);
@@ -229,12 +247,13 @@ export function createSecondReader(options = {}) {
 		requireReader();
 		await requireBudget();
 		const healthAnswer = await c.fetcher(healthUrl, { signal: AbortSignal.timeout(60_000), headers: { 'cache-control': 'no-cache' }, redirect: 'error' });
-		const parts = [await healthAnswer.text(), await readPublicPage(pageUrl)].map((t) => clean(t, secrets));
+		const caps = [{}, {}];
+		const parts = [await readBody(healthAnswer, c.maxBody, (max) => (caps[0].max = max)), await readPublicPage(pageUrl, caps[1])].map((t) => clean(t, secrets));
 		removed += parts.reduce((n, p) => n + p.removed, 0);
-		const health = cutTo(parts[0].text, c.maxText, 'probe answer');
-		const page = cutTo(parts[1].text, c.maxText, 'page text');
-		const told = health.told + page.told + (length > c.maxProbe ? `\n${locale.cut('probe code', c.maxProbe, length)}` : '');
-		const notes = [health.note, page.note, length > c.maxProbe ? locale.cutNote('probe code', c.maxProbe, length) : null].filter(Boolean);
+		const health = cutTo(parts[0].text, c.maxText, locale.what.probeAnswer, caps[0]);
+		const page = cutTo(parts[1].text, c.maxText, locale.what.pageText, caps[1]);
+		const told = health.told + page.told + (length > c.maxProbe ? `\n${locale.cut(locale.what.probeCode, c.maxProbe, length)}` : '');
+		const notes = [...health.notes, ...page.notes, length > c.maxProbe ? locale.cutNote(locale.what.probeCode, c.maxProbe, length) : null].filter(Boolean);
 		const list = await countAndAsk(locale.outage({ healthUrl, health: health.text, pageUrl, text: page.text, sources }) + told);
 		return { subject: locale.subject.outage(healthUrl, pageUrl), list, removed, withheld, notes };
 	}
@@ -248,10 +267,10 @@ export function createSecondReader(options = {}) {
 		for (const name of [normal, target]) if (isPrivateFile(name, c.extraPrivate)) throw new Stop(EXIT.guard, m.privateFile(name));
 		requireReader();
 		await requireBudget();
-		const { text: cleanText, removed } = clean(fs.readFileSync(file, 'utf8'), knownSecrets(), normal);
-		const cut = cutTo(cleanText, c.maxText, 'message');
+		const { text: cleanText, removed } = clean(fs.readFileSync(file, 'utf8'), await knownSecrets(), normal);
+		const cut = cutTo(cleanText, c.maxText, locale.what.message);
 		const list = await countAndAsk(locale.text({ recipient, text: cut.text }) + cut.told);
-		return { subject: locale.subject.text(path.basename(file), recipient), list, removed, notes: cut.note ? [cut.note] : [] };
+		return { subject: locale.subject.text(path.basename(file), recipient), list, removed, notes: cut.notes };
 	}
 
 	/**
@@ -270,7 +289,7 @@ export function createSecondReader(options = {}) {
 			const copy = path.join(root, 'copy');
 			gh(['repo', 'clone', name, clone, '--', '--depth', '1', '--quiet']);
 			const files = git(['-C', clone, 'ls-files', '-z']).split('\0').filter(Boolean);
-			const { copied, removed, withheld } = copyForReview(clone, copy, files, { secrets: knownSecrets(), marks: locale.marks, personal: c.personal, extra: c.extraPrivate });
+			const { copied, removed, withheld } = copyForReview(clone, copy, files, { secrets: await knownSecrets(), marks: locale.marks, personal: c.personal, extra: c.extraPrivate });
 			fs.rmSync(clone, { recursive: true, force: true });
 			if (!copied) throw new Stop(EXIT.error, m.nothingToReview(name));
 			const prompt = locale.audit(name, promptOptions);

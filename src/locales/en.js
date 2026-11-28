@@ -13,6 +13,9 @@ export default {
 
 	cut: (what, sent, total) => `The ${what} below is cut: ${sent} of ${total} characters. Say nothing about what you cannot see.`,
 	cutNote: (what, sent, total) => `_Cut: the ${what} was sent up to ${sent} of ${total} characters._`,
+	capped: (what, max) => `The ${what} below was longer than ${max} characters: only the first ${max} were read. Say nothing about what you cannot see.`,
+	cappedNote: (what, max) => `_Cut: the ${what} was longer than ${max} characters; only the first ${max} were read._`,
+	what: { pageText: 'page text', diff: 'diff', probeAnswer: 'probe answer', probeCode: 'probe code', message: 'message' },
 
 	angles: [
 		'Angle of this reading: what loses money or data, or exposes them (wrong computation, non-atomic write, security, rights or licence).',
@@ -89,11 +92,15 @@ export default {
 
 	report: {
 		title: ({ engine, passes, readers, subject }) => `### Second reading (${engine}${passes > 1 ? `, ${passes} passes` : ''}${readers.length ? `, readers ${readers.join(', ')}` : ''}) - ${subject}`,
-		lead: ({ day, count, decider }) => `_${day}, ${count} objection(s). ${decider} decides: each one is kept and fixed, or dismissed with the reason._`,
-		reply: (decider) => `Reply of ${decider}: to write`,
-		replyPrefix: (decider) => new RegExp(`^Reply of ${decider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`, 'i'),
+		lead: ({ day, count, decider }) => `_${day}, ${count} objection${count === 1 ? '' : 's'}. ${decider} decides: each one is kept and fixed, or dismissed with the reason._`,
+		reply: (decider) => `${decider}'s reply: TODO`,
+		// The older form, `Reply of Claude:`, is still read.
+		replyPrefix: (decider) => {
+			const name = decider.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			return new RegExp(`^(?:${name}'s reply|Reply of ${name})\\s*:\\s*`, 'i');
+		},
 		none: 'No objection.',
-		redacted: (n) => `${n} value(s) redacted`,
+		redacted: (n) => `${n} value${n === 1 ? '' : 's'} redacted`,
 		withheld: (files) => `not sent: ${files.join(', ')}`,
 		guards: (parts) => `_Guards: ${parts.join('; ')}._`,
 		silent: (names) => `_Silent readers: ${names.join('; ')}._`,
@@ -132,6 +139,7 @@ export default {
 		absent: 'codex is not installed here (npm i -g @openai/codex)',
 		signedOut: 'codex is not signed in (codex login)',
 		expired: 'the Codex session expired: run `codex login` again',
+		badSecrets: 'secrets() must return a string or an array of strings',
 		noFileReader: 'this reader cannot read files, a whole-repository review would read nothing (the Windows sandbox of Codex runs no command: use Linux or macOS)',
 		dailyLimit: ({ made, limit, day }) => `daily limit reached: ${made}/${limit} calls on ${day}`,
 		quotaReached: (detail) => `quota ceiling reached: ${detail}`,

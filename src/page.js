@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import { spawnSync } from 'node:child_process';
 
 export const MAX_TEXT = 12_000;
+/** What is read of a body before redaction: a hostile page or diff must not keep the redactor busy for minutes. */
+export const MAX_BODY = 2_000_000;
 
 const NAMED = { nbsp: ' ', lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' };
 
@@ -51,11 +53,30 @@ export function visibleText(html, maxChars = Infinity) {
 const MAX_REDIRECTS = 5;
 
 /**
- * Fetch a page and return its visible text, whole: it is cut after it is
- * redacted, not before. Redirects are followed by hand:
- * `check(url)` is asked before each hop and throws to refuse it.
+ * The text of a response, `max` characters at most: the rest is not downloaded.
+ * `onCut(max)` is called when the body was longer.
  */
-export async function readPage(url, { fetcher = fetch, maxChars = Infinity, check = async () => {} } = {}) {
+export async function readBody(response, max = MAX_BODY, onCut = () => {}) {
+	const reader = response.body?.getReader?.();
+	let text = '';
+	if (!reader) text = await response.text();
+	else {
+		const decoder = new TextDecoder();
+		for (let chunk; text.length <= max && !(chunk = await reader.read()).done; ) text += decoder.decode(chunk.value, { stream: true });
+		await reader.cancel().catch(() => {});
+	}
+	if (text.length <= max) return text;
+	onCut(max);
+	return text.slice(0, max);
+}
+
+/**
+ * Fetch a page and return its visible text, whole up to `maxBody` characters
+ * of HTML (`onCut(maxBody)` is called beyond): it is cut after it is redacted,
+ * not before. Redirects are followed by hand: `check(url)` is asked before
+ * each hop and throws to refuse it.
+ */
+export async function readPage(url, { fetcher = fetch, maxChars = Infinity, maxBody = MAX_BODY, onCut, check = async () => {} } = {}) {
 	let current = url;
 	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
 		await check(current);
@@ -66,7 +87,7 @@ export async function readPage(url, { fetcher = fetch, maxChars = Infinity, chec
 			continue;
 		}
 		if (!response.ok) throw new Error(`${current} answers ${response.status}`);
-		return visibleText(await response.text(), maxChars);
+		return visibleText(await readBody(response, maxBody, onCut), maxChars);
 	}
 	throw new Error(`${url} redirects more than ${MAX_REDIRECTS} times`);
 }

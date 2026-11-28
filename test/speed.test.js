@@ -19,7 +19,12 @@ const hostile = {
 	'slashes of a URL': `https://${'a/'.repeat(SIZE / 2)}`,
 	'at signs': 'a@'.repeat(SIZE / 2),
 	'quotes': '"'.repeat(SIZE),
-	'equal signs': 'token='.repeat(SIZE / 6)
+	'equal signs': 'token='.repeat(SIZE / 6),
+	'hyphens between letters': 'a-'.repeat(SIZE / 2),
+	'plus signs between letters': 'a+'.repeat(SIZE / 2),
+	'hyphens then an at sign': `${'a-'.repeat(SIZE / 2)}@x`,
+	'an address with endless labels': `a@${'b-'.repeat(SIZE / 2)}`,
+	'query parameters': '?token=a&'.repeat(SIZE / 10)
 };
 
 for (const [name, text] of Object.entries(hostile)) {
