@@ -4,7 +4,8 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 
 const PRIVATE_NAME = /^(localhost|.*\.(localhost|local|internal|lan|home|corp|intranet|test|invalid))$/i;
-const SECRET_PARAMETER = /token|secret|passw|jwt|signature|api[_-]?key|^(key|sig|auth|code|session|sid|pass|otp)$|[_-](key|sig|auth|code|session|sid)$/i;
+/** A query parameter named like a credential. */
+export const SECRET_PARAMETER = /token|secret|passw|jwt|signature|api[_-]?key|^(key|sig|auth|code|session|sid|pass|otp)$|[_-](key|sig|auth|code|session|sid)$/i;
 
 /** True when an IP address is not routable from the public internet. */
 export function isPrivateAddress(address) {

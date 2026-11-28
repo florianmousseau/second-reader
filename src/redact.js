@@ -2,6 +2,8 @@
 // on shapes and on names: they lower the risk, they prove nothing. `bench/`
 // measures them both ways, on real code and on planted secrets.
 
+import { SECRET_PARAMETER } from './url.js';
+
 // ---------------------------------------------------------------- shapes
 
 // A private key: its first line, the encoded lines that follow, its last line
@@ -58,7 +60,7 @@ export function isSecretName(name) {
 
 /** True when a value points to a secret kept elsewhere: a variable, a template, a placeholder. */
 export function isReference(value) {
-	return /^\$[A-Za-z_{(0-9@*#?]|^[*&]\w|\$\{|\{\{|^\{[\w.]*\}$|^%[(sd]|^<[^>\s]+>$|^<%|^\{%|^#\{|^!(?:Ref|Sub|GetAtt|ENV|vault)\b|^(?:vault|op|ssm|arn):/i.test(value);
+	return /^\$[A-Za-z_{(0-9@*#?]|\$\{|\{\{|^\{[\w.]*\}$|^%[(sd]|^<[^>\s]+>$|^<%|^\{%|^#\{|^!(?:Ref|Sub|GetAtt|ENV|vault)\b|^(?:vault|op|ssm|arn):/i.test(value);
 }
 
 const KEYWORD = /^(?:true|false|null|undefined|None|nil|void|string|str|String|number|boolean|bool|any|unknown|never|int|bytes|object|self|this)$/;
@@ -83,19 +85,36 @@ export function isCodeValue(value) {
 	return (/^[)\]}>|&?:=]/.test(rest) || /^!(?:[.=)]|$)/.test(rest)) && !/\d/.test(head);
 }
 
+/** `password: *default_password`: a YAML alias or anchor, kept after a colon only. */
+const YAML_ALIAS = /^[*&]\w/;
+
 /** A bare word of configuration that is a setting, not a secret. */
 const SETTING = /^(?:true|false|null|~|yes|no|on|off|none|read|write|inherit|required|optional|enabled|disabled|always|never|auto|default)$/i;
 
 /** A quoted value that is not a secret: empty, a scheme alone, a template, a row of stars. */
 function isHarmlessLiteral(value, name) {
 	if (!value.trim()) return true;
-	// `"token: " + token + " ok"`: what sits between two strings is code, not a literal.
-	if (/^\s*[+.,;)\]}]/.test(value)) return true;
 	if (/^(?:Bearer|Basic|Token|Digest)\s*$/i.test(value) || /^[*xX.\u2022-]+$/.test(value)) return true;
 	if (isReference(value) || /^(?:%[sd]|\{\w*\})$/.test(value) || /\$\(/.test(value)) return true;
 	if (/^https?:\/\/[^\s@]+$/.test(value.trim())) return true; // an endpoint, not a credential
 	if (/^[\^~]?\d+\.\d+\.\d+/.test(value)) return true; // a version, in a manifest
 	return /^credentials?$/i.test(name) && /^(?:include|omit|same-origin)$/.test(value);
+}
+
+/**
+ * True when the quote at `at` closes a string opened before it on its line.
+ * An apostrophe after a letter (`it's`) opens nothing.
+ */
+function closesString(text, at) {
+	let open = null;
+	for (let i = text.lastIndexOf('\n', at - 1) + 1; i < at; i++) {
+		const char = text[i];
+		if (open) {
+			if (char === '\\') i++;
+			else if (char === open) open = null;
+		} else if (char === '"' || char === '`' || (char === "'" && !/\w/.test(text[i - 1] ?? ''))) open = char;
+	}
+	return open === text[at];
 }
 
 // ---------------------------------------------------------------- where a secret sits
@@ -109,7 +128,8 @@ const OPERATOR = '([ \\t]*)(=>|:=|[!=]==?|:|=)(?![=>])([ \\t]*)';
 // `config['name'] = 'value'`, `name := "value"`, `name === 'value'`. Name and
 // value sit on the same line. A bare value stops at the first space; in a
 // configuration file `redact` extends it to the end of the line or of the item.
-const ASSIGNMENT = new RegExp(`${NAMED}${OPERATOR}(?:${QUOTED}|([^\\s"'\`,;]+))`, 'g');
+const ASSIGNMENT = new RegExp(`${NAMED}${OPERATOR}(?:${QUOTED}|([^\\s"'\`,;][^\\s"'\`,;&#?]*))`, 'g');
+const BARE_TAIL = /(?:[&#?][^\s"'`,;&#?]*)*/y;
 
 // `secret || 'fallback'`: the fallback is a secret written in the code.
 const FALLBACK = new RegExp(`(?<![\\w.])([A-Za-z_][\\w.]*)([ \\t]*(?:\\|\\||\\?\\?|\\bor\\b)[ \\t]*)(?:${QUOTED})`, 'g');
@@ -133,10 +153,12 @@ const SQL = /\b(PASSWORD|IDENTIFIED\s+BY)(\s+)(['"])([^'"\n]+)\3/gi;
 const DOCKER_ENV = /^([ \t]*[+-]?[ \t]*ENV[ \t]+)([A-Z_][A-Z0-9_]*)([ \t]+)([^\s=]+)$/gm;
 
 // `Authorization: Bearer abc`: the scheme stays, the credential goes.
-const AUTHORIZATION = /(\bauthorization["'`]?\s*[:=]\s*["'`]?\s*(?:Bearer|Basic|Token|Digest|ApiKey)\s+)([^\s"'`,;$<{+]{4,})/gi;
+const AUTHORIZATION = /(\bauthorization["'`]?\s*[:=]\s*["'`]?\s*(?:Bearer|Basic|Token|Digest|ApiKey)\s+)([A-Za-z0-9._~+/=$-]{4,})(?![{(])/gi;
 const LONE_SCHEME = /\b(Bearer|Basic)(\s+)([A-Za-z0-9._~+/=-]{16,})/g;
 // `postgres://user:password@host`, `redis://:password@host`: up to the last `@`.
 const URL_PASSWORD = /(?<![a-z0-9+.-])([a-z][a-z0-9+.-]{0,30}:\/\/[^\s:/@]*:)([^\s/]+)@(?=[\w.[-])/gi;
+// `?api_key=value`, `&amp;token=value`: a parameter named like a secret, up to the next one.
+const QUERY_PARAMETER = /([?&#](?:amp;)?)([\w.-]+)=([^&#\s"'`<>)]{3,})/g;
 // `https://token@github.com/owner/repo`.
 const URL_USER = /(?<![a-z0-9+.-])(https?:\/\/)([^\s:/@]{8,})@(?=[\w.[-])/gi;
 // `--password value`, `--client-secret=value`, `"--token", "value"`: the flag is read as a name.
@@ -156,7 +178,8 @@ export function contextOf(file) {
 const NOT_A_DOMAIN = /^(?:png|jpe?g|gif|svg|webp|avif|ico|css|m?js|ts|json|md|html?|map|git)$/i;
 // The local part starts with a letter or a digit: `+@decorator.name` in a diff is not an address.
 // No label of the domain is a number (`pkg@2.0.0-rc.beta`), and no call follows (`this@Activity.finish()`).
-const EMAIL = /(?<![\w/@.])([A-Za-z0-9_][\w.+-]*)@((?:[\w-]+\.)+)([a-z]{2,})\b(?!:[^\d\s])(?!\()/gi;
+// The local part and each label are bounded (64 and 63 characters, as in RFC 5321): unbounded, `a-a-a-...` took quadratic time.
+const EMAIL = /(?<![\w/@.+-])([A-Za-z0-9_][\w.+-]{0,63})@((?:[\w-]{1,63}\.)+)([a-z]{2,})\b(?!:[^\d\s])(?!\()/gi;
 
 // The phone and national-id shapes are the French ones: the tool was born on
 // French repositories. Other shapes are added with `personal`.
@@ -212,25 +235,34 @@ export function redact(text, { secrets = [], marks = MARKS, personal = [], conte
 	let out = known ? text.replace(known, (value) => mask('known', value, marks.token)) : text;
 	out = out.replace(PRIVATE_KEY, (all, body, end) => (body || end ? mask('shape', all, marks.token) : all));
 	for (const shape of SECRET_SHAPES) out = out.replace(shape, (value) => mask('shape', value, marks.token));
-	out = out.replace(AUTHORIZATION, (all, start, value) => (done(value) ? all : mask('authorization', value, `${start}${marks.token}`)));
+	out = out.replace(AUTHORIZATION, (all, start, value) => (done(value) || isReference(value) ? all : mask('authorization', value, `${start}${marks.token}`)));
 	out = out.replace(LONE_SCHEME, (all, scheme, gap, value) => (done(value) || !/\d/.test(value) ? all : mask('authorization', value, `${scheme}${gap}${marks.token}`)));
 	out = out.replace(URL_PASSWORD, (all, start, value) => (kept(value) ? all : mask('url', value, `${start}${marks.token}@`)));
 	out = out.replace(URL_USER, (all, start, value) => (kept(value) ? all : mask('url', value, `${start}${marks.token}@`)));
 	out = out.replace(FLAG, (all, start, name, value) => (!isSecretName(name) || kept(value) || /^\w+=/.test(value) || FLAG_HELP.test(value) ? all : mask('flag', value, `${start}${marks.token}`)));
 	for (const flag of [CURL_USER, LOGIN_PASSWORD, MYSQL_PASSWORD]) out = out.replace(flag, (all, start, value) => (kept(value) ? all : mask('flag', value, `${start}${marks.token}`)));
 
-	/** The masked form of a quoted literal, or null when it stays. */
-	const literalOf = (name, double, single, backtick, rebuild) => {
+	// Under a name that is not a secret name by itself (`key`, `zip_code`), a value without a digit and short is a word (`?key=value`).
+	const queryValue = (name, value) => SECRET_PARAMETER.test(name) && (isSecretName(name) || /\d/.test(value) || value.length >= 16) && !kept(value);
+	out = out.replace(QUERY_PARAMETER, (all, start, name, value) => (queryValue(name, value) ? mask('url', value, `${start}${name}=${marks.token}`) : all));
+
+	/**
+	 * The masked form of a quoted literal, or null when it stays. `end` is where its closing quote
+	 * ends in `source`: in `"token: " + token + " ok"` the quote before ` + token + ` closes a
+	 * string, so what follows it is code. Judged on the text around it, not on the literal.
+	 */
+	const literalOf = (name, double, single, backtick, rebuild, source, end) => {
 		const [literal, quote] = quotedOf(double, single, backtick);
 		if (literal === undefined || done(literal) || isHarmlessLiteral(literal, name)) return null;
+		if (/^\s*[+.,;)\]}]/.test(literal) && closesString(source, end - literal.length - 2)) return null;
 		return mask('quoted', literal, rebuild(`${quote}${marks.token}${quote}`));
 	};
 
-	out = out.replace(TYPED, (all, name, middle, double, single, backtick) => (isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${name}${middle}${masked}`) ?? all) : all));
+	out = out.replace(TYPED, (all, name, middle, double, single, backtick, at, source) => (isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${name}${middle}${masked}`, source, at + all.length) ?? all) : all));
 	out = out.replace(ESCAPED_JSON, (all, start, name, value, end) => (isSecretName(name) && !kept(value) ? mask('quoted', value, `${start}${marks.token}${end}`) : all));
-	out = out.replace(NAME_THEN_VALUE, (all, start, name, value) => (isSecretName(name) && !kept(value) ? mask('bare', value, `${start}${marks.token}`) : all));
+	out = out.replace(NAME_THEN_VALUE, (all, start, name, value) => (isSecretName(name) && !kept(value) && !YAML_ALIAS.test(value) ? mask('bare', value, `${start}${marks.token}`) : all));
 
-	const judge = (all, quote, name, before, operator, after, double, single, backtick, rest) => {
+	const judge = (all, quote, name, before, operator, after, double, single, backtick, rest, end) => {
 		if (!isSecretName(name)) return all;
 		// In a configuration file the value runs to the end of the line, less a trailing comment.
 		const comment = rest === undefined || context !== 'config' ? -1 : rest.search(/[ \t]#/);
@@ -247,10 +279,10 @@ export function redact(text, { secrets = [], marks = MARKS, personal = [], conte
 			if (backtick !== undefined && operator === ':') return all;
 			// A shell command substitution, not a literal.
 			if (backtick !== undefined && /^[A-Z][A-Z0-9_]*$/.test(name) && !before && !after) return all;
-			return literalOf(name, double, single, backtick, (masked) => `${head}${all.slice(head.length).match(/^[bBrRuU]{0,2}/)[0]}${masked}`) ?? all;
+			return literalOf(name, double, single, backtick, (masked) => `${head}${all.slice(head.length).match(/^[bBrRuU]{0,2}/)[0]}${masked}`, out, end) ?? all;
 		}
 		if (operator !== ':' && operator !== '=' && operator !== ':=') return all;
-		if (kept(bare)) return all;
+		if (kept(bare) || (operator === ':' && YAML_ALIAS.test(bare))) return all;
 		// `NAME=value` with an upper-case name and no space is the syntax of an environment: the value is a string.
 		const isLiteral = context === 'config' || (operator === '=' && !before && !after && /^[A-Z][A-Z0-9_]*$/.test(name));
 		if (isLiteral) return bare.length < 3 || SETTING.test(bare) ? all : mask('bare', bare, `${head}${marks.token}${tail}`);
@@ -263,6 +295,18 @@ export function redact(text, { secrets = [], marks = MARKS, personal = [], conte
 	let from = 0;
 	for (let m; (m = assignment.exec(out)); ) {
 		let [all, , , , , , , , , rest] = m;
+		// `https://host/path`: a scheme is not a name. The parameters of the URL are read after it.
+		if (m[4] === ':' && !m[5] && rest?.startsWith('//') && !isSecretName(m[2])) {
+			assignment.lastIndex = m.index + all.length - rest.length + 2;
+			continue;
+		}
+		// A parameter of a query string ends where the next one starts; any other bare value runs on.
+		if (rest !== undefined && !/[?&#;]/.test(out[m.index - 1] ?? '')) {
+			BARE_TAIL.lastIndex = m.index + all.length;
+			const more = BARE_TAIL.exec(out)[0];
+			all += more;
+			rest += more;
+		}
 		if (rest !== undefined && context === 'config' && isSecretName(m[2])) {
 			const lineStart = out.lastIndexOf('\n', m.index) + 1;
 			const newline = out.indexOf('\n', m.index + all.length);
@@ -273,15 +317,15 @@ export function redact(text, { secrets = [], marks = MARKS, personal = [], conte
 		}
 		// `ok ? token : "text"`: the colon of a conditional gives nothing to the name before it.
 		const conditional = m[4] === ':' && /\?[^:\n]*$/.test(out.slice(out.lastIndexOf('\n', m.index) + 1, m.index));
-		rebuilt += out.slice(from, m.index) + (conditional ? all : judge(all, m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], rest));
+		rebuilt += out.slice(from, m.index) + (conditional ? all : judge(all, m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], rest, m.index + all.length));
 		from = m.index + all.length;
 		assignment.lastIndex = from;
 	}
 	out = rebuilt + out.slice(from);
-	out = out.replace(FALLBACK, (all, name, operator, double, single, backtick) => (isSecretName(name.split('.').at(-1)) ? (literalOf(name, double, single, backtick, (masked) => `${name}${operator}${masked}`) ?? all) : all));
-	out = out.replace(PAIR, (all, call = '', quote, name, comma, double, single, backtick) => ((call || /^[A-Z][A-Z0-9_]*$/.test(name)) && isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${call}${quote}${name}${quote}${comma}${masked}`) ?? all) : all));
-	out = out.replace(SETTER, (all, start, name, double, single, backtick) => (isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${start}${masked}`) ?? all) : all));
-	out = out.replace(SPACED, (all, indent, name, gap, double, single, backtick) => (backtick === undefined && !/^[A-Z][a-z]/.test(name) && isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${indent}${name}${gap}${masked}`) ?? all) : all));
+	out = out.replace(FALLBACK, (all, name, operator, double, single, backtick, at, source) => (isSecretName(name.split('.').at(-1)) ? (literalOf(name, double, single, backtick, (masked) => `${name}${operator}${masked}`, source, at + all.length) ?? all) : all));
+	out = out.replace(PAIR, (all, call = '', quote, name, comma, double, single, backtick, at, source) => ((call || /^[A-Z][A-Z0-9_]*$/.test(name)) && isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${call}${quote}${name}${quote}${comma}${masked}`, source, at + all.length) ?? all) : all));
+	out = out.replace(SETTER, (all, start, name, double, single, backtick, at, source) => (isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${start}${masked}`, source, at + all.length) ?? all) : all));
+	out = out.replace(SPACED, (all, indent, name, gap, double, single, backtick, at, source) => (backtick === undefined && !/^[A-Z][a-z]/.test(name) && isSecretName(name) ? (literalOf(name, double, single, backtick, (masked) => `${indent}${name}${gap}${masked}`, source, at + all.length) ?? all) : all));
 	if (context === 'config') out = out.replace(SPACED_BARE, (all, indent, name, gap, value) => (isSecretName(name) && !kept(value) && !SETTING.test(value) ? mask('bare', value, `${indent}${name}${gap}${marks.token}`) : all));
 	out = out.replace(XML, (all, tag, value) => (isSecretName(tag.split(':').at(-1)) && !kept(value) && value.trim() ? mask('quoted', value, `<${tag}>${marks.token}</${tag}>`) : all));
 	out = out.replace(SQL, (all, word, gap, quote, value) => (kept(value) ? all : mask('quoted', value, `${word}${gap}${quote}${marks.token}${quote}`)));

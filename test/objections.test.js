@@ -16,8 +16,8 @@ test('an answer becomes numbered objections, with the place of the reply', () =>
 	assert.match(md, /^### Second reading \(Codex\) - https:\/\/x\.org$/m);
 	assert.match(md, /^1\. The button/m);
 	assert.match(md, /^3\. Too much text\./m);
-	assert.equal((md.match(/Reply of Claude: to write/g) ?? []).length, 3);
-	assert.match(md, /Guards: 1 value\(s\) redacted; not sent: \.env/);
+	assert.equal((md.match(/Claude's reply: TODO/g) ?? []).length, 3);
+	assert.match(md, /Guards: 1 value redacted; not sent: \.env/);
 });
 
 test('a report without objection says so, and names passes, readers and silent readers', () => {

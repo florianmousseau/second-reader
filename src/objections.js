@@ -3,7 +3,7 @@
 
 const ITEM = /^(?:#{1,6}\s*)?(?:\*\*)?(?:\d+[.)]|[-*\u2022])(?:\*\*)?\s+(.*)$/;
 // A reader that has nothing to say, whatever it adds after saying so.
-const NOTHING = /^(?:no (?:blocking |major |real )?(?:objections?|issues?|problems?)(?: found)?(?: in [^.]{1,40})?|none|nothing(?: to (?:report|object))?|lgtm|looks good(?: to me)?|aucune objection|rien(?: a signaler)?)(?:[.!](?:\s.*)?)?$/i;
+const NOTHING = /^(?:no (?:blocking |major |real )?(?:objections?|issues?|problems?)(?: found)?(?: in [^.]{1,40})?|none|nothing(?: to (?:report|object))?|lgtm|looks good(?: to me)?|aucune objection|rien(?: [aà] signaler)?)(?:[.!](?:\s.*)?)?$/i;
 
 /**
  * The objections of a free-form answer, one per entry, without their numbers.

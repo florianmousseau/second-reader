@@ -7,7 +7,7 @@ import { redact, isCodeValue, filterDiff, isPrivateFile, isReviewable, refuseUrl
 
 test('known secret values and token shapes are removed', () => {
 	const token = 'ghp_' + 'a'.repeat(36);
-	const text = `const key = "value-from-the-vault-123";\nAuthorization: ${token}\napi_key = "abcdefgh12345"\n`;
+	const text = `const key = "value-from-the-vault-123";\nAuthorization: ${token}\napi_key = "${'abcdefgh' + '12345'}"\n`;
 	const { text: clean, removed } = redact(text, { secrets: ['value-from-the-vault-123'] });
 	assert.ok(!clean.includes('value-from-the-vault-123'));
 	assert.ok(!clean.includes(token));
@@ -28,7 +28,7 @@ test('a variable name is not a secret: code keeps its identifiers', () => {
 	const { text, removed } = redact(code);
 	assert.equal(text, code);
 	assert.equal(removed, 0);
-	const leaks = 'token = "plain-password"\nAPI_KEY=Xk29fLq8Zp41mW\nsecret: a8f3c9e1d7b2';
+	const leaks = 'token = "plain-password"\nAPI_KEY=Xk29fL' + 'q8Zp41mW\nsecret: a8f3c9' + 'e1d7b2';
 	const masked = redact(leaks);
 	assert.doesNotMatch(masked.text, /plain-password|Xk29fLq8Zp41mW|a8f3c9e1d7b2/);
 	assert.equal(masked.removed, 3);

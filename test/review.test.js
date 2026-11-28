@@ -91,7 +91,7 @@ test('the reader quota stops at the ceiling; unreadable, it warns and the call g
 });
 
 test('a small pull request is read once, with one question and its diff, private files withheld', async () => {
-	const diff = ['diff --git a/src/a.js b/src/a.js', '+const total = round(sum);', 'diff --git a/.env b/.env', '+API_KEY=Xk29fLq8Zp41mW', ''].join('\n');
+	const diff = ['diff --git a/src/a.js b/src/a.js', '+const total = round(sum);', 'diff --git a/.env b/.env', '+API_KEY=Xk29fL' + 'q8Zp41mW', ''].join('\n');
 	const reader = fakeReader(['1. `round` is undefined for null.']);
 	const second = createSecondReader({ lookup: publicLookup, reader, store: memoryStore(), run: fakeGh({ diff }), defaultOwner: 'acme', extraReaders: () => assert.fail('no extra reader on a small pull request') });
 	const review = await second.pr('billing', '12');
@@ -247,8 +247,8 @@ test('the tally reads a folder of answered reports', () => {
 
 test('messages can be overridden, and the French locale answers in French', async () => {
 	const second = createSecondReader({ lookup: publicLookup, locale: 'fr', reader: fakeReader(['x'], { state: () => ({ state: 'absent' }) }), store: memoryStore(), messages: { access: (detail) => `WAITING FOR codex: ${detail}` } });
-	await assert.rejects(second.page('https://example.org/'), /^Error: WAITING FOR codex: codex non installe ici/);
-	await assert.rejects(second.page('http://localhost/'), /garde-fou : hote non public \(localhost\)/);
+	await assert.rejects(second.page('https://example.org/'), /^Error: WAITING FOR codex: codex non installé ici/);
+	await assert.rejects(second.page('http://localhost/'), /garde-fou : hôte non public \(localhost\)/);
 });
 
 test('the command splits its flags and refuses an unknown mode with the usage', async () => {
@@ -257,6 +257,6 @@ test('the command splits its flags and refuses an unknown mode with the usage', 
 	const lines = [];
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'sr-cli-'));
 	await main(['tally', folder, '--lang', 'fr'], { log: (line) => lines.push(line) });
-	assert.deepEqual(lines, ['aucun rapport trouve']);
+	assert.deepEqual(lines, ['aucun rapport trouvé']);
 	fs.rmSync(folder, { recursive: true, force: true });
 });

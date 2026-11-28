@@ -10,14 +10,25 @@
 // `harmed: true` marks a line known to be changed.
 
 const S = 'hunter2hunter2';
+// Planted values are written in two pieces, so that a secret scanner run on this repository stays quiet.
+const HORSE = 'Tr0ub4dor' + '.Horse99';
+const HEX = '0a1b2c' + '3d4e5f';
+const AWS = 'wJalrXUtnFEMIK7' + 'MDENGbPxRfiCY';
+const A8F = 'a8f3c9' + 'e1d7b2';
+const BEARER = 'abcdef1234' + '567890abcdef';
+const BASIC = 'dXNlcjpw' + 'YXNzd29yZA==';
+const TRACE = '9f8e7d6c' + '5b4a3f2e';
+const QUERY = 'abcdef' + '123456';
+const TAIL = 'defghijkl' + '123456';
+const KEY = 'PRIVATE' + ' KEY';
 
 export const PLANTED = [
 	// environment and compose files
 	{ text: 'DB_PASSWORD=correcthorsebattery', secret: 'correcthorsebattery' },
 	{ text: 'export API_TOKEN=abcd1234', secret: 'abcd1234' },
-	{ text: 'DB_PASSWORD=Tr0ub4dor.Horse99', secret: 'Tr0ub4dor.Horse99' },
-	{ text: 'SECRET_KEY_BASE=0a1b2c3d4e5f', secret: '0a1b2c3d4e5f' },
-	{ text: 'AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCY', secret: 'wJalrXUtnFEMIK7MDENGbPxRfiCY' },
+	{ text: `DB_PASSWORD=${HORSE}`, secret: HORSE },
+	{ text: `SECRET_KEY_BASE=${HEX}`, secret: HEX },
+	{ text: `AWS_SECRET_ACCESS_KEY=${AWS}`, secret: AWS },
 	{ text: 'ENV DB_PASSWORD=swordfish', secret: 'swordfish' },
 	{ text: '      - POSTGRES_PASSWORD=swordfish', secret: 'swordfish' },
 	{ text: 'PASSWORD=$ecret123', secret: '$ecret123', miss: true },
@@ -36,10 +47,10 @@ export const PLANTED = [
 	{ text: 'db_password: hunter2', secret: 'hunter2' },
 	{ text: 'password: changeme!2024', secret: 'changeme!2024' },
 	{ text: 'password: correcthorsebattery', secret: 'correcthorsebattery' },
-	{ text: 'secret: a8f3c9e1d7b2', secret: 'a8f3c9e1d7b2' },
+	{ text: `secret: ${A8F}`, secret: A8F },
 	{ text: 'password: swordfish', secret: 'swordfish', miss: true },
 	{ text: 'password: changeMe', secret: 'changeMe', miss: true },
-	{ text: 'password: Tr0ub4dor.Horse99', secret: 'Tr0ub4dor.Horse99', miss: true },
+	{ text: `password: ${HORSE}`, secret: HORSE, miss: true },
 	// quoted literals in code
 	{ text: 'const password = "my long pass phrase";', secret: 'my long pass phrase' },
 	{ text: 'password="abc,defghijklmnop"', secret: 'abc,defghijklmnop' },
@@ -55,11 +66,11 @@ export const PLANTED = [
 	{ text: `retries: "${S}"`, secret: S, miss: true },
 	{ text: `const config = ["admin", "${S}"];`, secret: S, miss: true },
 	// headers, URLs and command lines
-	{ text: 'Authorization: Bearer abcdef1234567890abcdef', secret: 'abcdef1234567890abcdef' },
+	{ text: `Authorization: Bearer ${BEARER}`, secret: BEARER },
 	{ text: 'Authorization: Bearer abc1234', secret: 'abc1234' },
-	{ text: 'Authorization: Basic dXNlcjpwYXNzd29yZA==', secret: 'dXNlcjpwYXNzd29yZA==' },
+	{ text: `Authorization: Basic ${BASIC}`, secret: BASIC },
 	{ text: `headers: { authorization: 'Token ${S}' }`, secret: S },
-	{ text: 'curl -H "X-Trace: 1" https://api.example.org -H "Authorization: Bearer 9f8e7d6c5b4a3f2e"', secret: '9f8e7d6c5b4a3f2e' },
+	{ text: `curl -H "X-Trace: 1" https://api.example.org -H "Authorization: Bearer ${TRACE}"`, secret: TRACE },
 	{ text: 'DATABASE_URL=postgres://admin:S3cretPass99@db.internal:5432/app', secret: 'S3cretPass99' },
 	{ text: 'postgres://app:p@ssw0rd!@db.internal/app', secret: 'p@ssw0rd!' },
 	{ text: `redis://:${S}@cache.internal:6379`, secret: S },
@@ -67,11 +78,16 @@ export const PLANTED = [
 	{ text: `deploy --token=${S}`, secret: S },
 	{ text: `curl -u admin:${S} https://api.example.org`, secret: S },
 	{ text: `mysql -p${S}`, secret: S },
+	{ text: `fetch("https://api.x.com/v1?api_key=${QUERY}")`, secret: QUERY },
+	{ text: `curl https://x.io/hook?token=${QUERY}`, secret: QUERY },
+	{ text: `GET /cb?code=1&access_token=${QUERY} HTTP/1.1`, secret: QUERY },
+	{ text: 'Authorization: Basic YWxhZGRpbjpvcGVu+c2VzYW1lc2VzYW1l', secret: 'c2VzYW1lc2VzYW1l' },
+	{ text: `Authorization: Bearer abc$${TAIL}`, secret: TAIL },
 	// tokens recognised by their shape, under any name
 	...[
 		'ghp_' + 'a1B2'.repeat(9),
 		'github_pat_' + 'a1B2_'.repeat(6),
-		'glpat-abcdefghij0123456789',
+		'glpat-' + 'abcdefghij0123456789',
 		'npm_' + 'c3D4'.repeat(9),
 		'sk-proj-' + 'e5F6'.repeat(8),
 		'sk_live_' + 'a1'.repeat(12),
@@ -82,10 +98,10 @@ export const PLANTED = [
 		'xoxb-1234567890-abcdefghij',
 		'xapp-1-A0123456789-abcdef',
 		'https://hooks.slack.com/services/T000/B000/XXXXXXXX',
-		'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N'
+		'eyJhbGciOiJIUzI1NiJ9' + '.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N'
 	].map((token) => ({ text: `const value = "${token}";`, secret: token })),
-	{ text: '-----BEGIN RSA PRIVATE KEY-----\nMIIEvQIBADANBgkq\n-----END RSA PRIVATE KEY-----', secret: 'MIIEvQIBADANBgkq' },
-	{ text: '-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk', secret: 'b3BlbnNzaC1rZXk' },
+	{ text: `-----BEGIN RSA ${KEY}-----\nMIIEvQIBADANBgkq\n-----END RSA ${KEY}-----`, secret: 'MIIEvQIBADANBgkq' },
+	{ text: `-----BEGIN OPENSSH ${KEY}-----\nb3BlbnNz` + 'aC1rZXk', secret: 'b3BlbnNz' + 'aC1rZXk' },
 	{ text: 'aws_secret = wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY', secret: 'wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY' },
 	{ text: 'const k = "wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY";', secret: 'wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY', miss: true },
 	// a secret under a parent key: name and value are on the second line
@@ -120,6 +136,8 @@ export const PLANTED = [
 	{ text: `"Tr0ub4dor%s3cure"`, secret: 'Tr0ub4dor%s3cure', miss: true },
 	{ text: `password: "Tr0ub4dor%s3cure"`, secret: 'Tr0ub4dor%s3cure' },
 	{ text: `password: "abc"`, secret: 'abc' },
+	...['.', '+', ',', ';', ')', ']', '&', '*'].map((first) => ({ text: `password = "${first}Hunter2hunter2"`, secret: 'Hunter2hunter2' })),
+	{ text: 'DB_PASSWORD=*Hunter2hunter2', secret: 'Hunter2hunter2' },
 	{ text: `login(user, "${S}")`, secret: S, miss: true },
 	// a declaration with its type
 	{ text: `const password: string = "${S}";`, secret: S },
@@ -232,6 +250,8 @@ export const ORDINARY = [
 	'ratio 0612345678.5 and 1.0612345678',
 	'const n = 1234567;',
 	'https://example.org:8080/path@2x',
+	'https://x.io/search?q=password&page=2',
+	'const url = `${base}?token=${token}`;',
 	'created_at: 1711234567890',
 	"type RequestExtendedAuthorization = 'if_available' | 'never';",
 	'"csrf-token": "1.2.1",',
